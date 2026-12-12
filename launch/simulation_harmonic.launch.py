@@ -5,11 +5,11 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (IncludeLaunchDescription, RegisterEventHandler,
                             DeclareLaunchArgument, AppendEnvironmentVariable,
-                            SetEnvironmentVariable, LogInfo, TimerAction)
+                            LogInfo, TimerAction)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import (PathJoinSubstitution, PythonExpression, LaunchConfiguration, EnvironmentVariable)
+from launch.substitutions import (PathJoinSubstitution, PythonExpression, LaunchConfiguration)
 from launch_ros.actions import Node
-from launch_ros.substitutions import FindPackageShare
+from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
 from launch.event_handlers import (OnExecutionComplete, OnProcessExit,
                                 OnProcessIO, OnProcessStart, OnShutdown)
 
@@ -33,14 +33,14 @@ def generate_launch_description():
     
     # world base file
     world_file = PathJoinSubstitution([
-        FindPackageShare('hunav_gazebo_fortress_wrapper'),
+        FindPackageShare('hunav_gazebo_harmonic_wrapper'),
         'worlds',
         PythonExpression(["'", LaunchConfiguration('environment_name'), ".sdf'"])
     ])
 
     # agent configuration file
     agent_conf_file = PathJoinSubstitution([
-        FindPackageShare('hunav_gazebo_fortress_wrapper'),
+        FindPackageShare('hunav_gazebo_harmonic_wrapper'),
         'scenarios',
         LaunchConfiguration('configuration_file')
     ])
@@ -58,7 +58,7 @@ def generate_launch_description():
     # of the package hunav_gazebo_plugin direclty. So we do not need to 
     # indicate the path
     hunav_gazebo_worldgen_node = Node(
-        package='hunav_gazebo_fortress_wrapper',
+        package='hunav_gazebo_harmonic_wrapper',
         executable='hunav_gazebo_world_generator',
         output='screen',
         parameters=[{'base_world': world_file},
@@ -90,27 +90,19 @@ def generate_launch_description():
     # Add models to gazebo path
     # we have in that directory the models and animations
     my_gazebo_models = PathJoinSubstitution([
-        FindPackageShare('hunav_gazebo_fortress_wrapper'),
+        FindPackageShare('hunav_gazebo_harmonic_wrapper'),
         'worlds',
     ])
     
-    set_env_gz_resources = SetEnvironmentVariable(
-        name='GZ_SIM_RESOURCE_PATH', 
-        value=[EnvironmentVariable('GZ_SIM_RESOURCE_PATH'), my_gazebo_models]
-    )
     set_env_gz_append_resources = AppendEnvironmentVariable(
             'GZ_SIM_RESOURCE_PATH',
             my_gazebo_models)
 
-    set_env_gazebo_resources = SetEnvironmentVariable(
-        name='GAZEBO_RESOURCE_PATH', 
-        value=[EnvironmentVariable('GAZEBO_RESOURCE_PATH'), my_gazebo_models]
-    )
-    
-    # Add plugin to gazebo path
+    # The generated world names the HuNav plugin by file name only,
+    # so Gazebo has to be told where it is installed
     my_gazebo_plugins = PathJoinSubstitution([
-        FindPackageShare('hunav_gazebo_fortress_wrapper'),
-        'plugins',
+        FindPackagePrefix('hunav_gazebo_harmonic_wrapper'),
+        'lib',
     ])
     set_env_gz_plugins = AppendEnvironmentVariable(
             'GZ_SIM_SYSTEM_PLUGIN_PATH',
@@ -120,7 +112,7 @@ def generate_launch_description():
     # the world generator will create this world
     # in this path
     generated_world = PathJoinSubstitution([
-        FindPackageShare('hunav_gazebo_fortress_wrapper'),
+        FindPackageShare('hunav_gazebo_harmonic_wrapper'),
         'worlds',
         'generatedWorld.sdf'
     ])
@@ -131,7 +123,7 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')
         ),
-        launch_arguments={'gz_args': ['-r -s -v4 ', generated_world], 'on_exit_shutdown': 'true'}.items()
+        launch_arguments={'gz_args': ['-r -s -v4 ', generated_world], 'on_exit_shutdown': 'true'}.items() #'pause': 'true'
     )
 
 
@@ -139,7 +131,7 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')
         ),
-        launch_arguments={'gz_args': '-g -v4'}.items()
+        launch_arguments={'gz_args': '-g -v4'}.items()  #'pause': 'true'
     )
 
 
@@ -148,9 +140,9 @@ def generate_launch_description():
         OnProcessStart(
             target_action=hunav_gazebo_worldgen_node,
             on_start=[
-                LogInfo(msg='GenerateWorld started, launching Gazebo after 2 seconds...'),
+                LogInfo(msg='GenerateWorld started, launching Gazebo after 3 seconds...'),
                 TimerAction(
-                    period=2.0,
+                    period=3.0,
                     actions=[gzserver_cmd, gzclient_cmd],
                 )
             ]
@@ -181,19 +173,19 @@ def generate_launch_description():
     # )
 
 
-    # # DO NOT Launch this if any robot localization is launched
-    # static_tf_node = Node(
-    #     package = "tf2_ros", 
-    #     executable = "static_transform_publisher",
-    #     output='screen',
-    #     arguments = ['0', '0', '0', '0', '0', '0', 'map', 'odom']
-    #     # other option: arguments = "0 0 0 0 0 0 pmb2 base_footprint".split(' ')
-    # )
+    # DO NOT Launch this if any robot localization is launched
+    static_tf_node = Node(
+        package = "tf2_ros", 
+        executable = "static_transform_publisher",
+        output='screen',
+        arguments = ['0', '0', '0', '0', '0', '0', 'map', 'odom']
+        # other option: arguments = "0 0 0 0 0 0 pmb2 base_footprint".split(' ')
+    )
 
 
     # Declare the launch arguments
     declare_arg_world = DeclareLaunchArgument(
-        'environment_name', default_value='cafe_test.sdf',
+        'environment_name', default_value='cafe',
         description='Specify world file name'
     )
     declare_arg_verbose = DeclareLaunchArgument(
@@ -201,8 +193,8 @@ def generate_launch_description():
         description='Set "true" to increase messages written to terminal.'
     )
     declare_agents_file = DeclareLaunchArgument(
-        'configuration_file', default_value='agents_test.yaml',
-        description='Specify configuration file name in the cofig directory'
+        'configuration_file', default_value='cafe_agents.yaml',
+        description='Specify configuration file name in the scenarios directory'
     )
     declare_gz_obs = DeclareLaunchArgument(
         'use_gazebo_obs', default_value='true',
@@ -236,9 +228,7 @@ def generate_launch_description():
     ld = LaunchDescription()
 
     # set environment variables
-    ld.add_action(set_env_gz_resources)
     ld.add_action(set_env_gz_append_resources)
-    ld.add_action(set_env_gazebo_resources)
     ld.add_action(set_env_gz_plugins)
 
     # Declare the launch arguments
@@ -256,6 +246,7 @@ def generate_launch_description():
     # launch Gazebo
     #ld.add_action(gzserver_cmd)
     #ld.add_action(gzclient_cmd)
+    ld.add_action(static_tf_node)
     # Generate the world with the agents
     # launch hunav_loader and the WorldGenerator
     # 2 seconds later
